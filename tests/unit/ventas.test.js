@@ -72,6 +72,8 @@ test("CP-U46f WhatsApp de usted y CSV para cuadrar la caja", () => {
   const vj = fs.readFileSync(path.join(WEB, "js", "admin-ventas.js"), "utf8");
   assert.doesNotMatch(vj, /r\.mensaje|vt-wa|agradecimiento/);
   assert.match(vj, /const wa = esCaja && v\.telefono/);
+  // Migración 24: la caja muestra las ventas de la página web como un dato más
+  assert.match(vj, /kpi\("Página web", clp\(t\.pedidos_web\)/);
   // Los textos de WhatsApp del panel ya no tutean
   for (const f of ["admin-clientes.js", "admin-pedidos.js"]) assert.doesNotMatch(fs.readFileSync(path.join(WEB, "js", f), "utf8"), /te escribimos de Befine/, f);
 });
