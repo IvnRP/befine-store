@@ -7,7 +7,7 @@
      - Al guardar se cierra solo y sigue trabajando: NO se envía nada al cliente.
      - Lo vendido hoy, el efectivo a rendir y la lista de ventas (puede anular las de hoy).
    ADMIN (caja.ver): la caja del día, la semana, el mes o un rango, de todo el equipo o de un chofer:
-     ventas anotadas + pedidos entregados (web y fuera de la página), por medio de pago, por chofer
+     ventas anotadas + pedidos web PAGADOS (migración 24) + pedidos agendados entregados, por medio de pago, por chofer
      y por día, con descarga en CSV para cuadrar el dinero.
    El servidor pone los precios, descuenta stock y valida todo; el navegador solo muestra.
    ===================================================================== */
@@ -172,9 +172,9 @@
         ${kpi("Efectivo a rendir", clp(t.efectivo), "lo que deben entregar los choferes", t.efectivo ? "alerta" : "")}
         ${kpi("Transferencia", clp(t.transferencia), "revisa tu banco")}
         ${kpi("Tarjeta", clp(t.tarjeta), "revisa tu máquina")}
-        ${kpi("Mercado Pago", clp(t.mercado_pago), "pedidos web entregados")}
+        ${kpi("Página web", clp(t.pedidos_web), chofer ? "no se suma al filtrar por chofer" : `${t.n_pedidos_web || 0} pedido${t.n_pedidos_web === 1 ? "" : "s"} pagado${t.n_pedidos_web === 1 ? "" : "s"} con Mercado Pago`)}
       </div>
-      <p class="vt-desglose">Anotadas por choferes <b>${clp(t.ventas_chofer)}</b> (${t.n_ventas_chofer || 0}) · Pedidos web <b>${clp(t.pedidos_web)}</b> (${t.n_pedidos_web || 0}) · Fuera de la página <b>${clp(t.pedidos_fuera)}</b> (${t.n_pedidos_fuera || 0})</p>
+      <p class="vt-desglose">Anotadas a mano <b>${clp(t.ventas_chofer)}</b> (${t.n_ventas_chofer || 0}) · Página web <b>${clp(t.pedidos_web)}</b> (${t.n_pedidos_web || 0}) · Pedidos agendados <b>${clp(t.pedidos_fuera)}</b> (${t.n_pedidos_fuera || 0})</p>
       ${porChofer.length ? `<h2 class="vt-tit">Por chofer</h2>
       <div class="pn-card vt-tabla-wrap"><table class="pn-tabla vt-tabla"><thead><tr><th>Chofer</th><th class="num">Total</th><th class="num">Efectivo a rendir</th><th class="num">Transferencia</th><th class="num">Tarjeta</th><th class="num">Mercado Pago</th></tr></thead><tbody>
         ${porChofer.map((c) => `<tr><td><b>${esc(c.chofer)}</b><small>${movs(c.movimientos)} · ${c.unidades} u.</small></td>
