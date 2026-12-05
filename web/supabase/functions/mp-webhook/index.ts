@@ -26,6 +26,8 @@
 //   MP_WEBHOOK_SECRET  = clave secreta de Webhooks de Mercado Pago (recomendado)
 //   AVISO_PEDIDOS_EMAIL = correo del dueño para el aviso de pedido nuevo (opcional;
 //                         por defecto befine.cl@gmail.com, el contacto del negocio)
+//   AVISO_CHOFER_EMAIL  = correo(s) del chofer para el aviso de reparto, separados por coma
+//                         (opcional; ej. chofer@aguabefine.cl). Sin él no se avisa al chofer.
 // RESEND_API_KEY y CORREO_REMITENTE ya existen (los usa enviar-correo).
 // SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los entrega Supabase automáticamente.
 // =====================================================================
@@ -38,6 +40,8 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND_KEY = Deno.env.get("RESEND_API_KEY");
 const REMITENTE = Deno.env.get("CORREO_REMITENTE") ?? "Befine <onboarding@resend.dev>";
 const AVISO_EMAIL = Deno.env.get("AVISO_PEDIDOS_EMAIL") ?? "befine.cl@gmail.com";
+const AVISO_CHOFER = (Deno.env.get("AVISO_CHOFER_EMAIL") ?? "").split(",").map((x) => x.trim())
+  .filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)).slice(0, 5);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -131,6 +135,59 @@ async function avisarDueno(sb: ReturnType<typeof createClient>, pedidoId: string
   } catch (e) { console.warn("avisarDueno", e); }
 }
 
+// Aviso al CHOFER por correo cuando un pedido web queda pagado: qué llevar, a dónde y cuándo.
+// No lleva montos (ya está pagado: no se cobra). Igual que el aviso al dueño: solo la primera vez y un
+// fallo NUNCA hace fallar el webhook. Queda como respaldo de que el chofer recibió el detalle.
+async function avisarChofer(sb: ReturnType<typeof createClient>, pedidoId: string) {
+  if (!RESEND_KEY || !AVISO_CHOFER.length) return;
+  try {
+    const { data: p, error } = await sb.from("pedidos")
+      .select("numero,contacto_nombre,contacto_telefono,fecha_entrega,notas," +
+              "direccion:direcciones(calle,numero,depto,comuna,referencia)," +
+              "detalle_pedido(cantidad,variante:variantes_producto(nombre,producto:productos(nombre)))")
+      .eq("id", pedidoId).maybeSingle();
+    if (error || !p) { console.warn("avisarChofer: pedido", error); return; }
+    const q = p as any, d = q.direccion ?? {};
+    const lineas = (q.detalle_pedido ?? []).map((x: any) => {
+      const v = x.variante ?? {}, nom = v.producto?.nombre ?? "Producto";
+      return `${x.cantidad} x ${nom}${v.nombre && v.nombre !== "Estándar" ? ` (${v.nombre})` : ""}`;
+    });
+    const dir = [`${d.calle ?? ""} ${d.numero ?? ""}`.trim(), d.depto ? `depto ${d.depto}` : "", d.comuna ?? ""].filter(Boolean).join(", ");
+    const entrega = q.fecha_entrega ? String(q.fecha_entrega).split("-").reverse().join("-") : "estándar (24 a 48 h hábiles)";
+    const tel = String(q.contacto_telefono ?? "").replace(/\D/g, "");
+    const telVisible = /^569\d{8}$/.test(tel) ? `+56 9 ${tel.slice(3, 7)} ${tel.slice(7)}` : "";
+    const fila = (k: string, v: string) => `<tr><td style="padding:4px 12px 4px 0;color:#5F7484;vertical-align:top">${k}</td><td style="padding:4px 0"><b>${v}</b></td></tr>`;
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#10333f">
+      <h2 style="margin:0 0 4px">Pedido #${q.numero} para repartir</h2>
+      <p style="margin:0 0 12px;color:#1F8A5B"><b>Pagado por la web: no se cobra al entregar.</b></p>
+      <table style="border-collapse:collapse">
+        ${fila("Entrega", escHtml(entrega))}
+        ${fila("Dirección", escHtml(dir))}
+        ${d.referencia ? fila("Referencia", escHtml(d.referencia)) : ""}
+        ${fila("Cliente", escHtml(q.contacto_nombre ?? ""))}
+        ${telVisible ? fila("Celular", `<a href="tel:+${tel}">${telVisible}</a>`) : ""}
+        ${fila("Llevar", lineas.map(escHtml).join("<br>"))}
+        ${q.notas ? fila("Nota", escHtml(q.notas)) : ""}
+      </table>
+      <p style="margin:16px 0 0"><a href="https://aguabefine.cl/admin#reparto" style="display:inline-block;background:#0B7FC2;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Abrir Reparto</a></p>
+      <p style="margin:12px 0 0;font-size:13px;color:#5F7484">Al entregar, márquelo como "Entregado" en el panel.</p></div>`;
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND_KEY}`, "Content-Type": "application/json", "Idempotency-Key": `chofer-${pedidoId}` },
+      body: JSON.stringify({
+        from: REMITENTE, to: AVISO_CHOFER,
+        subject: `Reparto: pedido #${q.numero} · ${d.comuna ?? ""} · entrega ${entrega}`,
+        html,
+        text: `Pedido #${q.numero} para repartir (pagado por la web, no se cobra).\nEntrega: ${entrega}\nDirección: ${dir}` +
+              `${d.referencia ? "\nReferencia: " + d.referencia : ""}\nCliente: ${q.contacto_nombre ?? ""} ${telVisible}\nLlevar:\n` +
+              lineas.join("\n") + `${q.notas ? "\nNota: " + q.notas : ""}\nReparto: https://aguabefine.cl/admin#reparto`,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) console.warn("avisarChofer", r.status, await r.text());
+  } catch (e) { console.warn("avisarChofer", e); }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST" && req.method !== "GET") return ok({ error: "Método no permitido" }, 405);
   if (!MP_TOKEN) return ok({ error: "Falta el secreto MP_ACCESS_TOKEN" }, 500);
@@ -199,7 +256,10 @@ Deno.serve(async (req) => {
   if (data && data.ok === false) console.warn("confirmar_pago no aplicado", pedidoId, data);
 
   // Aviso al dueño por correo: solo cuando el pago se confirmó AHORA (no en avisos repetidos)
-  if (data && data.ok === true && !data.repetido) await avisarDueno(sb, pedidoId);
+  if (data && data.ok === true && !data.repetido) {
+    await avisarDueno(sb, pedidoId);
+    await avisarChofer(sb, pedidoId);   // aviso de reparto al chofer (si AVISO_CHOFER_EMAIL está configurado)
+  }
 
   // 3. Correo de confirmación de compra (HU-10, exigido por ley). Es idempotente: si Mercado
   //    Pago repite el aviso, no se duplica. Un fallo del correo NO hace fallar el webhook

@@ -76,6 +76,10 @@ test("CP-U45d webhook de Mercado Pago: firma en tiempo constante, marca de tiemp
   assert.match(ts, /igualSeguro\(await hmacHex\(MP_SECRET, manifiesto\)/);
   assert.doesNotMatch(ts, /\) === partes\.v1/);
   assert.match(ts, /currency_id !== "CLP"/);
+  // Aviso al chofer: solo si hay correo configurado, una vez por pedido, sin montos y con textos escapados
+  assert.match(ts, /if \(!RESEND_KEY \|\| !AVISO_CHOFER\.length\) return;/);
+  assert.match(ts, /"Idempotency-Key": `chofer-\$\{pedidoId\}`/);
+  assert.match(ts, /await avisarChofer\(sb, pedidoId\)/);
 });
 
 test("CP-U45e la migración 22 trae reversa y prueba en seco con todos los casos", () => {

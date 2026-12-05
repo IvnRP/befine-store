@@ -21,6 +21,6 @@ test("CP-U36b el panel carga el aviso y su sonido; el webhook avisa al dueño so
   assert.match(fs.readFileSync(path.join(web, "admin.html"), "utf8"), /<script src="js\/admin-avisos\.js"><\/script>/);
   assert.ok(fs.existsSync(path.join(web, "assets", "sonidos", "caja-registradora.mp3")));
   const wh = fs.readFileSync(path.join(web, "supabase", "functions", "mp-webhook", "index.ts"), "utf8");
-  assert.match(wh, /if \(data && data\.ok === true && !data\.repetido\) await avisarDueno\(sb, pedidoId\);/);
+  assert.match(wh, /if \(data && data\.ok === true && !data\.repetido\) \{\s*await avisarDueno\(sb, pedidoId\);/);
   assert.match(wh, /"Idempotency-Key": `aviso-\$\{pedidoId\}`/);
 });
